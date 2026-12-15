@@ -109,6 +109,31 @@ Gaijin's current launcher, any channel Gaijin opens appears there right away,
 with nothing to change on the Nix side. Follow Gaijin's announcements for
 when a dev server is open.
 
+## Desktop integration
+
+Checked against launcher 1.0.3.50 and game 2.61.0.71:
+
+- **Browser links** (Web Login, news, store) go through your desktop's portal,
+  like Flatpak apps, so they open in your normal browser outside the game's
+  sandbox. Without a portal (`xdg.portal.enable`), plain `xdg-open` is used,
+  and a browser it starts closes together with the launcher.
+- **Logins and keyrings:** neither the launcher nor the game uses the system
+  keyring (no Secret Service, GNOME Keyring or KWallet code), so there is
+  nothing to set up. They keep "Save login" in their own files in your home
+  directory, which persist between runs. Inside the package the game sees your
+  real `machine-id`, hostname and network card, the same on every start, so it
+  doesn't look like a new computer. If War Thunder asks you to log in again,
+  it comes from Gaijin's side (session expiry, two-factor checks, "Not my
+  computer"), not from the packaging.
+- **Discord:** the Linux client has no Discord Rich Presence (there is no Discord
+  code in it). Discord can still show "Playing" by detecting the running game,
+  which works from outside the sandbox.
+- **D-Bus** (your session bus) and the desktop portal are available inside the
+  package. Nothing in the launcher or game needs more.
+- **Tray:** the launcher's minimize-to-tray uses the old XEmbed tray icon, which
+  most Wayland desktops don't show. If the launcher seems to vanish while
+  downloading, look for the tray options in its settings, or start it again.
+
 ## Security
 
 ### How downloads are verified
