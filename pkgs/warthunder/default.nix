@@ -1,0 +1,124 @@
+{
+  lib,
+  buildFHSEnv,
+  writeShellScript,
+  makeDesktopItem,
+  symlinkJoin,
+  extraPkgs ? (_: [ ]),
+}:
+
+let
+  # The known launcher hashes are baked into the store path, so a given
+  # wt-nix revision always verifies against exactly the list it shipped with.
+  bootstrap = writeShellScript "warthunder-bootstrap" ''
+    KNOWN_HASHES_FILE=${./launcher-hashes.txt}
+    ${builtins.readFile ./bootstrap.sh}
+  '';
+
+  fhs = buildFHSEnv {
+    pname = "warthunder";
+    version = "0.1.0";
+
+    # Libraries needed by the Gaijin launcher (GTK3/sciter UI) and the game
+    # client (aces): X11/Wayland, OpenGL/Vulkan, audio, input, networking.
+    targetPkgs =
+      pkgs:
+      (with pkgs; [
+        # bootstrap tooling
+        bash
+        coreutils
+        curl
+        gnutar
+        gzip
+        cacert
+        zenity
+        xdg-utils
+
+        # launcher UI
+        gtk3
+        glib
+        pango
+        cairo
+        gdk-pixbuf
+        atk
+        harfbuzz
+        fontconfig
+        freetype
+        dejavu_fonts
+
+        # graphics
+        libGL
+        libglvnd
+        vulkan-loader
+        libdrm
+        libgbm
+        wayland
+        libxkbcommon
+        libxkbfile # dlopen()ed by the game for keyboard layouts
+
+        # audio
+        alsa-lib
+        libpulseaudio
+        pipewire
+
+        # system / misc
+        stdenv.cc.cc.lib
+        zlib
+        openssl
+        libgcrypt
+        systemd # libudev for gamepads
+        dbus
+        nss
+        nspr
+        libcap
+        util-linux
+        pciutils
+        lsb-release
+
+        # X11
+        libx11
+        libxext
+        libxrandr
+        libxrender
+        libxcursor
+        libxi
+        libxinerama
+        libxfixes
+        libxcomposite
+        libxdamage
+        libxtst
+        libxscrnsaver
+        libxcb
+      ])
+      ++ extraPkgs pkgs;
+
+    runScript = bootstrap;
+
+    meta = {
+      description = "War Thunder for NixOS: FHS wrapper around Gaijin's official Linux launcher";
+      homepage = "https://warthunder.com";
+      # Nix itself only builds a wrapper; the game is unfree and fetched at runtime.
+      license = lib.licenses.unfree;
+      platforms = [ "x86_64-linux" ];
+      mainProgram = "warthunder";
+    };
+  };
+
+  desktopItem = makeDesktopItem {
+    name = "warthunder";
+    desktopName = "War Thunder";
+    comment = "Free-to-play vehicle combat game (official Gaijin launcher)";
+    exec = "warthunder";
+    icon = "applications-games";
+    categories = [ "Game" ];
+    terminal = false;
+  };
+in
+symlinkJoin {
+  name = "warthunder";
+  paths = [
+    fhs
+    desktopItem
+  ];
+  inherit (fhs) meta;
+}

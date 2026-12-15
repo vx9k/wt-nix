@@ -1,0 +1,4 @@
+# Known sha256 of official War Thunder Linux launcher archives, as served by
+# Gaijin. Maintained by ci/update-launcher-hashes.sh (daily canary).
+# Format: VERSION SHA256
+1.0.3.50 42fc39bf44543da5dc4ff62ad830e45d106b68073ed6efbb32c462868976fe12
