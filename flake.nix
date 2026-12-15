@@ -132,6 +132,20 @@
           deadnix --fail .
         '';
 
+        actionlint =
+          lintCheck "actionlint"
+            [
+              pkgs.actionlint
+              pkgs.shellcheck
+            ]
+            ''
+              actionlint -no-color .github/workflows/*.yml
+            '';
+
+        # Security audit of the GitHub Actions workflows.
+        zizmor = lintCheck "zizmor" [ pkgs.zizmor ] ''
+          zizmor --offline --no-progress .github/workflows/
+        '';
       };
 
       devShells.${system}.default = pkgs.mkShell {
@@ -142,6 +156,8 @@
           pkgs.shellcheck
           pkgs.statix
           pkgs.deadnix
+          pkgs.actionlint
+          pkgs.zizmor
         ];
       };
     };
