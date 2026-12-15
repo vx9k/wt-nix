@@ -54,6 +54,13 @@ for f in launcher.real gaijin_selfupdater bpreport libsciter-gtk.so libsteam_api
     echo "ok: $f"
   fi
 done
+# The launcher opens links with /usr/bin/xdg-open; it must be the wrapper that
+# hands URLs to the desktop portal (browser outside the sandbox).
+if grep -q "portal.OpenURI" /usr/bin/xdg-open; then
+  echo "ok: /usr/bin/xdg-open uses the desktop portal"
+else
+  echo "WRONG: /usr/bin/xdg-open is not the portal wrapper"; status=1
+fi
 exit "$status"
 EOF
 chmod +x "$WT_DIR/launcher"

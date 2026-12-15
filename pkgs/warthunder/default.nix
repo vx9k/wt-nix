@@ -2,6 +2,9 @@
   lib,
   buildFHSEnv,
   writeShellScript,
+  writeShellScriptBin,
+  glib,
+  xdg-utils,
   makeDesktopItem,
   symlinkJoin,
   extraPkgs ? (_: [ ]),
@@ -13,6 +16,26 @@ let
   bootstrap = writeShellScript "warthunder-bootstrap" ''
     KNOWN_HASHES_FILE=${./launcher-hashes.txt}
     ${builtins.readFile ./bootstrap.sh}
+  '';
+
+  # The launcher and game open links (Web Login, news, store) by running
+  # /usr/bin/xdg-open. Plain xdg-open would start the browser inside this
+  # FHS sandbox, which bubblewrap kills when the launcher exits. Hand URLs
+  # to the desktop portal instead, so the browser runs on the host like for
+  # Flatpak apps; fall back to xdg-utils when there is no portal.
+  xdg-open-portal = writeShellScriptBin "xdg-open" ''
+    case "''${1:-}" in
+      *://* | mailto:*)
+        if [ "$#" -eq 1 ] && ${lib.getExe' glib "gdbus"} call --session \
+          --dest org.freedesktop.portal.Desktop \
+          --object-path /org/freedesktop/portal/desktop \
+          --method org.freedesktop.portal.OpenURI.OpenURI "" "$1" "{}" \
+          >/dev/null 2>&1; then
+          exit 0
+        fi
+        ;;
+    esac
+    exec ${xdg-utils}/bin/xdg-open "$@"
   '';
 
   fhs = buildFHSEnv {
@@ -32,7 +55,7 @@ let
         gzip
         cacert
         zenity
-        xdg-utils
+        xdg-open-portal # /usr/bin/xdg-open, see above
 
         # launcher UI
         gtk3
