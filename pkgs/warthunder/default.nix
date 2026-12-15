@@ -18,6 +18,11 @@ let
     ${builtins.readFile ./bootstrap.sh}
   '';
 
+  # Runs on the host before the sandbox starts; see launcher-entry.sh.
+  hideLauncherEntry = writeShellScript "warthunder-hide-launcher-entry" (
+    builtins.readFile ./launcher-entry.sh
+  );
+
   # The launcher and game open links (Web Login, news, store) by running
   # /usr/bin/xdg-open. Plain xdg-open would start the browser inside this
   # FHS sandbox, which bubblewrap kills when the launcher exits. Hand URLs
@@ -55,6 +60,7 @@ let
         gzip
         cacert
         zenity
+        icoutils # icotool: the menu icon, from the launcher's launcher.ico
         xdg-open-portal # /usr/bin/xdg-open, see above
 
         # launcher UI
@@ -117,6 +123,16 @@ let
 
     runScript = bootstrap;
 
+    # Gaijin's launcher rewrites a broken, duplicate menu entry on every start.
+    # Hide it on the host, then discard the launcher's writes to it.
+    extraPreBwrapCmds = ''
+      wt_launcher_entry_args=()
+      if wt_launcher_entry="$(${hideLauncherEntry})" && [ -n "$wt_launcher_entry" ]; then
+        wt_launcher_entry_args=(--bind /dev/null "$wt_launcher_entry")
+      fi
+    '';
+    extraBwrapArgs = [ ''"''${wt_launcher_entry_args[@]}"'' ];
+
     meta = {
       description = "War Thunder for NixOS: FHS wrapper around Gaijin's official Linux launcher";
       homepage = "https://warthunder.com";
@@ -132,7 +148,10 @@ let
     desktopName = "War Thunder";
     comment = "Free-to-play vehicle combat game (official Gaijin launcher)";
     exec = "warthunder";
-    icon = "applications-games";
+    # Installed into the user's icon theme by bootstrap.sh on first start.
+    icon = "warthunder";
+    # The game window's class, as Gaijin's own entry gives it.
+    startupWMClass = "War Thunder (Vulkan, 64bit)";
     categories = [ "Game" ];
     terminal = false;
   };

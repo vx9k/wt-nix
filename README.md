@@ -117,6 +117,14 @@ Checked against launcher 1.0.3.50 and game 2.61.0.71:
   like Flatpak apps, so they open in your normal browser outside the game's
   sandbox. Without a portal (`xdg.portal.enable`), plain `xdg-open` is used,
   and a browser it starts closes together with the launcher.
+- **Menu entry:** wt-nix installs one "War Thunder" entry. On every start,
+  Gaijin's launcher writes its own `warthunder-launcher.desktop` into
+  `~/.local/share/applications`, and that entry is broken (no working command,
+  no icon). wt-nix replaces it with a hidden stub and discards the launcher's
+  writes to it, so it doesn't show up as a second, broken entry. If you put your
+  own file at that path, wt-nix leaves it alone. The icon is Gaijin's
+  `launcher.ico`, which wt-nix copies into `~/.local/share/icons` on first start,
+  so the entry shows a generic icon until War Thunder has been started once.
 - **Logins and keyrings:** neither the launcher nor the game uses the system
   keyring (no Secret Service, GNOME Keyring or KWallet code), so there is
   nothing to set up. They keep "Save login" in their own files in your home
