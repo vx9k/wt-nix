@@ -13,6 +13,31 @@
         # Scoped allowance: only this one package, not all unfree software.
         config.allowUnfreePredicate = pkg: lib.getName pkg == "warthunder";
       };
+
+      # Shared by `nix fmt` and the formatting check, so they never disagree.
+      shfmtArgs = "--indent 2 --case-indent --binary-next-line";
+
+      formatter = pkgs.writeShellApplication {
+        name = "wt-nix-fmt";
+        runtimeInputs = [
+          pkgs.nixfmt
+          pkgs.shfmt
+          pkgs.findutils
+        ];
+        text = ''
+          root="''${1:-.}"
+          find "$root" -name '*.nix' -not -path '*/.git/*' -exec nixfmt {} +
+          find "$root" -name '*.sh' -not -path '*/.git/*' -exec shfmt ${shfmtArgs} --write {} +
+        '';
+      };
+
+      lintCheck =
+        name: inputs: script:
+        pkgs.runCommand "wt-nix-${name}" { nativeBuildInputs = inputs; } ''
+          cd ${./.}
+          ${script}
+          touch $out
+        '';
     in
     {
       packages.${system} = {
@@ -32,8 +57,22 @@
 
       nixosModules.default = import ./modules/warthunder.nix self;
 
+      formatter.${system} = formatter;
+
       checks.${system} = {
         build = self.packages.${system}.warthunder;
+
+        nixfmt = lintCheck "nixfmt" [ pkgs.nixfmt ] ''
+          find . -name '*.nix' -exec nixfmt --check {} +
+        '';
+
+        shfmt = lintCheck "shfmt" [ pkgs.shfmt ] ''
+          find . -name '*.sh' -exec shfmt ${shfmtArgs} --diff {} +
+        '';
+
+        shellcheck = lintCheck "shellcheck" [ pkgs.shellcheck ] ''
+          find . -name '*.sh' -exec shellcheck --external-sources --shell=bash --severity=style {} +
+        '';
 
         # Evaluates a NixOS system using the module and checks the firewall
         # ports for the launcher's peer-to-peer (TCP + uTP) downloads.
@@ -67,6 +106,26 @@
           in
           assert lib.assertMsg ok "programs.warthunder did not set the expected packages/firewall ports";
           pkgs.runCommand "wt-nix-nixos-module" { } "touch $out";
+
+        statix = lintCheck "statix" [ pkgs.statix ] ''
+          statix check .
+        '';
+
+        deadnix = lintCheck "deadnix" [ pkgs.deadnix ] ''
+          deadnix --fail .
+        '';
+
+      };
+
+      devShells.${system}.default = pkgs.mkShell {
+        packages = [
+          formatter
+          pkgs.nixfmt
+          pkgs.shfmt
+          pkgs.shellcheck
+          pkgs.statix
+          pkgs.deadnix
+        ];
       };
     };
 }
