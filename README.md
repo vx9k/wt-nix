@@ -166,6 +166,8 @@ distro. Treat them as you would any proprietary program.
   force-pushes or deletion. Repository admins can still merge a pull request
   that fails a rule (for emergencies), but cannot push to `main` directly.
   Tags can't be moved or deleted.
+- Secret scanning with push protection, Dependabot security alerts and updates,
+  and private vulnerability reporting (see `SECURITY.md`) are enabled.
 
 ## Options and commands
 
