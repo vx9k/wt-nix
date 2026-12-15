@@ -107,6 +107,23 @@
           assert lib.assertMsg ok "programs.warthunder did not set the expected packages/firewall ports";
           pkgs.runCommand "wt-nix-nixos-module" { } "touch $out";
 
+        # Offline tests of the download hardening (URL allow-list, archive
+        # layout, sha256 verification, refusal leaves the install untouched).
+        bootstrap-tests =
+          lintCheck "bootstrap-tests"
+            [
+              pkgs.bash
+              pkgs.coreutils
+              pkgs.gnutar
+              pkgs.gzip
+              pkgs.gawk
+            ]
+            ''
+              cp -r --no-preserve=mode . "$TMPDIR/src"
+              cd "$TMPDIR/src"
+              bash tests/bootstrap-test.sh
+            '';
+
         statix = lintCheck "statix" [ pkgs.statix ] ''
           statix check .
         '';
