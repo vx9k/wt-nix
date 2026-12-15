@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Also started by the bot workflows for their own pull requests, because
+  # pull requests opened with GITHUB_TOKEN do not trigger workflows.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flake-check:
+    # This name is the required status check in the main ruleset.
+    name: nix flake check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          # Pinned Nix release; the installer verifies the Nix tarball's
+          # sha256 itself, so the whole toolchain is hash-pinned.
+          install_url: https://releases.nixos.org/nix/nix-2.36.1/install
+          install_sha256: 70747cfedea7aa9306e0aed7344736d95602c7c85578a2d4b5f23e9a3f1bcd36
+          github_access_token: ${{ github.token }}
+
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', '**/*.nix') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          gc-max-store-size-linux: 2G
+
+      # Build, NixOS module test, offline bootstrap security tests, and
+      # nixfmt, shfmt, shellcheck, statix, deadnix, actionlint, zizmor.
+      - run: nix flake check -L

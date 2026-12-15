@@ -1,0 +1,96 @@
+# Daily check against Gaijin's live launcher: catches a changed download URL,
+# a new archive layout, a launcher that needs a library the package lacks,
+# and records the sha256 of every new launcher release.
+name: Launcher canary
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "pkgs/**"
+      - "ci/**"
+      - "flake.lock"
+      - ".github/workflows/launcher-canary.yml"
+
+permissions: {}
+
+concurrency:
+  group: launcher-canary-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: launcher smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.36.1/install
+          install_sha256: 70747cfedea7aa9306e0aed7344736d95602c7c85578a2d4b5f23e9a3f1bcd36
+          github_access_token: ${{ github.token }}
+
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', '**/*.nix') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          gc-max-store-size-linux: 2G
+          save: false
+
+      # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor;
+      # buildFHSEnv (bubblewrap) needs them.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - run: nix build -L --out-link result .#warthunder
+
+      - run: ci/launcher-smoke.sh "$PWD/result"
+
+  record-hash:
+    name: record launcher hash
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # push the pull request branch
+      pull-requests: write # open the pull request
+      actions: write # start CI on that branch (bot PRs don't trigger it)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Fails (exit 2) if Gaijin serves different bytes for a version whose
+      # hash is already recorded: that needs a human, not an automatic PR.
+      - run: ci/update-launcher-hashes.sh
+
+      - id: pr
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          branch: bot/launcher-hashes
+          commit-message: "launcher-hashes: record new Gaijin launcher release"
+          title: "launcher-hashes: record new Gaijin launcher release"
+          body: |
+            The daily canary found a launcher version that is not in
+            `pkgs/warthunder/launcher-hashes.txt` yet and recorded the sha256
+            Gaijin serves for it. Once merged, wt-nix verifies that version
+            for every user instead of trusting it on first use.
+          labels: security
+          delete-branch: true
+          # Commit through the GitHub API so GitHub signs it (main requires
+          # signed commits).
+          sign-commits: true
+
+      - name: Run CI on the pull request
+        if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref bot/launcher-hashes
