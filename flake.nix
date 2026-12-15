@@ -117,6 +117,7 @@
               pkgs.gnutar
               pkgs.gzip
               pkgs.gawk
+              pkgs.gnugrep
             ]
             ''
               cp -r --no-preserve=mode . "$TMPDIR/src"

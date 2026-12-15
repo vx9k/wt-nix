@@ -13,6 +13,8 @@ LAUNCHER_URL="${WT_LAUNCHER_URL:-https://yupmaster.gaijinent.com/launcher/curren
 WT_DIR="${WT_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/WarThunder}"
 VERSION_FILE="$WT_DIR/.wt-nix-launcher-version"
 HASH_FILE="$WT_DIR/.wt-nix-launcher.sha256"
+ICON_DIR="${WT_ICON_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor}"
+ICON_STAMP_FILE="$WT_DIR/.wt-nix-icon.sha256"
 # Set WT_LAUNCHER_AUTO_UPDATE=0 to skip the check on start.
 AUTO_UPDATE="${WT_LAUNCHER_AUTO_UPDATE:-1}"
 # Set WT_NONINTERACTIVE=1 (scripts, CI) to print the first-run notice without a dialog.
@@ -34,6 +36,7 @@ Environment:
   WT_DIR                    Install directory (default: \$XDG_DATA_HOME/WarThunder)
   WT_LAUNCHER_AUTO_UPDATE   1 (default) checks for a newer launcher on every start; 0 skips it
   WT_NONINTERACTIVE         1 shows the first-run notice on stderr only, without a dialog
+  WT_ICON_DIR               Icon theme for the menu icon (default: \$XDG_DATA_HOME/icons/hicolor)
 EOF
 }
 
@@ -208,6 +211,44 @@ ensure_launcher() {
   fi
 }
 
+# install_icons: put the launcher's own icon (launcher.ico, from the verified
+# archive) into the user's icon theme as "warthunder", for the menu entry
+# wt-nix installs. Done at runtime, like the launcher itself, so nothing from
+# Gaijin ends up in the Nix store. Redone only when launcher.ico changes.
+install_icons() {
+  local ico="$WT_DIR/launcher.ico" sum tmp line index size pngs installed=0
+  [ -f "$ico" ] || return 0
+  command -v icotool >/dev/null || return 0
+  sum="$(sha256sum "$ico" | cut -d' ' -f1)"
+  [ "$(cat "$ICON_STAMP_FILE" 2>/dev/null)" = "$sum" ] && return 0
+  tmp="$(mktemp -d)"
+  # One image at a time: launcher 1.0.3.50's launcher.ico has a corrupt 128px
+  # bitmap, and icotool gives up on the whole file when it reaches it.
+  while read -r line; do
+    [[ $line =~ --index=([0-9]+)\ --width=([0-9]+)\ --height=([0-9]+)\ --bit-depth=32 ]] || continue
+    index="${BASH_REMATCH[1]}"
+    size="${BASH_REMATCH[2]}"
+    [ "$size" = "${BASH_REMATCH[3]}" ] || continue
+    case "$size" in 16 | 24 | 32 | 48 | 64 | 128 | 256) ;; *) continue ;; esac
+    rm -f "$tmp"/*.png
+    icotool --extract --index="$index" --output="$tmp" "$ico" 2>/dev/null || continue
+    pngs=("$tmp"/*.png)
+    [ -f "${pngs[0]}" ] || continue
+    # (set -e is off under "install_icons || ...", so check every step.)
+    if ! mkdir -p "$ICON_DIR/${size}x${size}/apps" \
+      || ! cp "${pngs[0]}" "$ICON_DIR/${size}x${size}/apps/warthunder.png"; then
+      rm -rf "$tmp"
+      return 1
+    fi
+    installed=$((installed + 1))
+  done < <(icotool --list "$ico" 2>/dev/null)
+  rm -rf "$tmp"
+  [ "$installed" -gt 0 ] || return 1
+  # Lets icon caches that watch the theme directory notice the new files.
+  touch "$ICON_DIR" 2>/dev/null || true
+  printf '%s\n' "$sum" >"$ICON_STAMP_FILE"
+}
+
 main() {
   local force=0
   case "${1:-}" in
@@ -238,6 +279,7 @@ main() {
   esac
 
   ensure_launcher "$force"
+  install_icons || log "Could not install the War Thunder menu icon; starting anyway."
 
   cd "$WT_DIR"
   exec ./launcher "$@"
