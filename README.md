@@ -29,7 +29,6 @@ or its updater.
 nix run github:vx9k/wt-nix
 ```
 
-
 The flake allows only this one unfree package, so no global `allowUnfree` is
 needed.
 
@@ -38,6 +37,8 @@ needed.
 ```nix
 {
   inputs.wt-nix.url = "github:vx9k/wt-nix";
+  # Optional: build against your nixpkgs, so the libraries aren't a second copy.
+  inputs.wt-nix.inputs.nixpkgs.follows = "nixpkgs";
 
   outputs = { nixpkgs, wt-nix, ... }: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
@@ -45,7 +46,7 @@ needed.
         wt-nix.nixosModules.default
         {
           programs.warthunder.enable = true;
-          # programs.warthunder.gamemode = true;
+          # programs.warthunder.gamemode = true; # then: gamemoderun warthunder
           # programs.warthunder.openFirewall = true; # more peers for downloads
         }
       ];
@@ -98,7 +99,12 @@ reads the version from the file it points to
 (e.g. `wt_launcher_linux_1.0.3.50.tar.gz`). If that differs from the installed
 launcher, it downloads the new one before starting. Only the launcher files are
 replaced; game data in the install directory is left alone. If you are offline,
-it starts the launcher you already have.
+or the new download is refused, it starts the launcher you already have.
+
+Files are replaced, never written into, so a launcher that is still running
+isn't disturbed, and a copy that stops half-way is redone on the next start.
+If you start War Thunder again while it is still downloading the launcher,
+the second start waits for the first.
 
 ### Dev servers and test clients
 
@@ -178,7 +184,9 @@ After that, Gaijin's launcher verifies the game files itself: it checks the
 signatures on its `.yup` package files.
 
 `tests/bootstrap-test.sh` checks all of this offline (hostile URLs, symlinks,
-`..` paths, wrong hashes) as part of `nix flake check`.
+`..` paths, wrong hashes, failed copies) as part of `nix flake check`. The
+canary's `ci/update-launcher-hashes.sh` uses the same checks as the bootstrap,
+so CI and users accept exactly the same downloads.
 
 ### What the FHS environment is not
 
@@ -208,9 +216,9 @@ distro. Treat them as you would any proprietary program.
 | --- | --- |
 | `warthunder` | Update the launcher if Gaijin has a newer one, then start it |
 | `warthunder -- ARGS…` | Pass `ARGS` straight to Gaijin's launcher |
-| `warthunder --update-launcher` | Only check for and install a newer launcher |
+| `warthunder --update-launcher` | Only check for and install a newer launcher; fails if it can't |
 | `warthunder --reinstall-launcher` | Download the current launcher again, then start it |
-| `warthunder --version` | Print the installed launcher version |
+| `warthunder --version` | Print the installed launcher version; fails if none is installed |
 | `warthunder --print-dir` | Print the install directory |
 | `WT_DIR=/path` | Install the game somewhere else (e.g. a big games drive) |
 | `WT_LAUNCHER_AUTO_UPDATE=0` | Skip the launcher check on start |
@@ -232,7 +240,8 @@ Remove the package / module, then delete `~/.local/share/WarThunder`
 ```sh
 nix develop        # shell with nixfmt, shfmt, shellcheck, statix, deadnix, actionlint, zizmor
 nix fmt            # format all Nix and shell files
-nix flake check    # build, module + bootstrap tests, nixfmt, shfmt, shellcheck, statix, deadnix, actionlint, zizmor
+nix flake check    # build, module + script tests, nixfmt, shfmt, shellcheck, statix, deadnix, actionlint, zizmor
+tests/bootstrap-test.sh  # one offline test suite (tests/*-test.sh), without Nix
 nix build -o result && ci/launcher-smoke.sh "$PWD/result"  # test against Gaijin's live launcher
 ```
 

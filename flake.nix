@@ -13,6 +13,7 @@
         # Scoped allowance: only this one package, not all unfree software.
         config.allowUnfreePredicate = pkg: lib.getName pkg == "warthunder";
       };
+      warthunder = self.packages.${system}.warthunder;
 
       # Shared by `nix fmt` and the formatting check, so they never disagree.
       shfmtArgs = "--indent 2 --case-indent --binary-next-line";
@@ -42,12 +43,12 @@
     {
       packages.${system} = {
         warthunder = pkgs.callPackage ./pkgs/warthunder { };
-        default = self.packages.${system}.warthunder;
+        default = warthunder;
       };
 
       apps.${system}.default = {
         type = "app";
-        program = lib.getExe self.packages.${system}.warthunder;
+        program = lib.getExe warthunder;
         meta.description = "Run War Thunder via the official launcher";
       };
 
@@ -60,7 +61,12 @@
       formatter.${system} = formatter;
 
       checks.${system} = {
-        build = self.packages.${system}.warthunder;
+        # The wrapper itself, plus what it installs besides the FHS runner.
+        package = pkgs.runCommand "wt-nix-package" { } ''
+          test -x ${lib.getExe warthunder}
+          grep -qx 'Exec=warthunder' ${warthunder}/share/applications/warthunder.desktop
+          touch $out
+        '';
 
         nixfmt = lintCheck "nixfmt" [ pkgs.nixfmt ] ''
           find . -name '*.nix' -exec nixfmt --check {} +
@@ -74,43 +80,50 @@
           find . -name '*.sh' -exec shellcheck --external-sources --shell=bash --severity=style {} +
         '';
 
-        # Evaluates a NixOS system using the module and checks the firewall
-        # ports for the launcher's peer-to-peer (TCP + uTP) downloads.
+        # Evaluates NixOS systems using the module, as the README shows it
+        # (no unfree setting), and checks what it installs and which firewall
+        # ports it opens for the launcher's peer-to-peer (TCP + uTP) downloads.
         nixos-module =
           let
-            nixos = lib.nixosSystem {
-              inherit system;
-              modules = [
-                self.nixosModules.default
-                {
-                  nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "warthunder";
-                  programs.warthunder = {
-                    enable = true;
-                    openFirewall = true;
-                  };
-                  boot.loader.grub.enable = false;
-                  fileSystems."/" = {
-                    device = "nodev";
-                    fsType = "tmpfs";
-                  };
-                  system.stateVersion = "26.05";
-                }
-              ];
-            };
-            fw = nixos.config.networking.firewall;
+            nixos =
+              settings:
+              (lib.nixosSystem {
+                inherit system;
+                modules = [
+                  self.nixosModules.default
+                  {
+                    programs.warthunder = {
+                      enable = true;
+                    }
+                    // settings;
+                    boot.loader.grub.enable = false;
+                    fileSystems."/" = {
+                      device = "nodev";
+                      fsType = "tmpfs";
+                    };
+                    system.stateVersion = "26.05";
+                  }
+                ];
+              }).config;
+            closed = nixos { };
+            open = nixos { openFirewall = true; };
             ok =
-              builtins.elem 27032 fw.allowedTCPPorts
-              && builtins.elem 27032 fw.allowedUDPPorts
-              && builtins.elem 6771 fw.allowedUDPPorts
-              && builtins.elem self.packages.${system}.warthunder nixos.config.environment.systemPackages;
+              builtins.elem warthunder closed.environment.systemPackages
+              && closed.hardware.graphics.enable
+              && !(builtins.elem 27032 closed.networking.firewall.allowedTCPPorts)
+              && builtins.elem 27032 open.networking.firewall.allowedTCPPorts
+              && builtins.elem 27032 open.networking.firewall.allowedUDPPorts
+              && builtins.elem 6771 open.networking.firewall.allowedUDPPorts;
           in
-          assert lib.assertMsg ok "programs.warthunder did not set the expected packages/firewall ports";
+          assert lib.assertMsg ok
+            "programs.warthunder did not set the expected package, graphics or firewall ports";
           pkgs.runCommand "wt-nix-nixos-module" { } "touch $out";
 
-        # Offline tests of the download hardening (URL allow-list, archive
-        # layout, sha256 verification, refusal leaves the install untouched).
-        bootstrap-tests =
-          lintCheck "bootstrap-tests"
+        # Offline tests of the scripts: download hardening (URL allow-list,
+        # archive layout, sha256 checks), install and start-up behaviour, menu
+        # icon and entry, and the xdg-open portal wrapper.
+        tests =
+          lintCheck "tests"
             [
               pkgs.bash
               pkgs.coreutils
@@ -118,11 +131,15 @@
               pkgs.gzip
               pkgs.gawk
               pkgs.gnugrep
+              pkgs.util-linux # flock
             ]
             ''
               cp -r --no-preserve=mode . "$TMPDIR/src"
               cd "$TMPDIR/src"
-              bash tests/bootstrap-test.sh
+              for suite in tests/*-test.sh; do
+                echo "== $suite"
+                bash "$suite"
+              done
             '';
 
         statix = lintCheck "statix" [ pkgs.statix ] ''
