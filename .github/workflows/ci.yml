@@ -10,9 +10,11 @@ on:
 
 permissions: {}
 
+# A new push to a pull request cancels its older run; runs on main always
+# finish, so every merged commit gets its own result.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   flake-check:
@@ -41,6 +43,6 @@ jobs:
           restore-prefixes-first-match: nix-${{ runner.os }}-
           gc-max-store-size-linux: 2G
 
-      # Build, NixOS module test, offline bootstrap security tests, and
-      # nixfmt, shfmt, shellcheck, statix, deadnix, actionlint, zizmor.
+      # Build, NixOS module test, offline script tests, and nixfmt, shfmt,
+      # shellcheck, statix, deadnix, actionlint, zizmor.
       - run: nix flake check -L

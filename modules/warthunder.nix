@@ -23,7 +23,10 @@ in
     gamemode = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Enable Feral GameMode (run the game with `gamemoderun %command%`-style launch options).";
+      description = ''
+        Enable Feral GameMode ({option}`programs.gamemode`). Start War Thunder
+        with `gamemoderun warthunder` to use it.
+      '';
     };
 
     openFirewall = lib.mkOption {
